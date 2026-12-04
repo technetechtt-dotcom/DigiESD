@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Role } from '../../types/platform';
 import { NavSection, Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { WorkspaceTools } from './WorkspaceTools';
+import { BellIcon, HelpCircleIcon, CalendarIcon, FileTextIcon } from 'lucide-react';
 
 interface DashboardShellProps {
   role: Role;
@@ -27,6 +29,7 @@ export function DashboardShell({
   children
 }: DashboardShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const tools = [{id:'notifications',label:'Notifications',icon:<BellIcon className="w-5 h-5"/>},{id:'support',label:'Help & support',icon:<HelpCircleIcon className="w-5 h-5"/>},{id:'appointments',label:'Appointment requests',icon:<CalendarIcon className="w-5 h-5"/>},{id:'exports',label:'Reports & exports',icon:<FileTextIcon className="w-5 h-5"/>}];
 
   const navigate = (id: string) => {
     onNavigate(id);
@@ -37,7 +40,7 @@ export function DashboardShell({
   <Sidebar
     role={role}
     contextLabel={contextLabel}
-    sections={sections}
+    sections={[...sections,{label:'Workspace',items:tools}]}
     activeItem={activeItem}
     onNavigate={navigate}
     onLogout={onLogout} />;
@@ -62,10 +65,10 @@ export function DashboardShell({
           role={role}
           userName={userName}
           subtitle={subtitle}
-          onOpenMenu={() => setMenuOpen(true)} />
+          onOpenMenu={() => setMenuOpen(true)} onNotifications={() => navigate('notifications')} />
         
         <main className="flex-1 overflow-y-auto p-4 md:p-6">
-          <div className="max-w-7xl mx-auto">{children}</div>
+          <div className="max-w-7xl mx-auto min-w-0 overflow-x-auto"><p className="mb-4 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">Demonstration workspace — sample data and browser-only changes. Do not enter real personal or financial information.</p>{tools.some(t=>t.id===activeItem) ? <WorkspaceTools role={role} page={activeItem} key={activeItem} /> : children}</div>
         </main>
       </div>
     </div>);

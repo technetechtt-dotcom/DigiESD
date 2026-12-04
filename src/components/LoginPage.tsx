@@ -105,7 +105,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
       <section className="flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-lg">
-          <h2 className="text-2xl font-semibold text-gray-900">Sign in</h2>
+          <h2 className="text-2xl font-semibold text-gray-900">Enter demonstration</h2>
           <p className="mt-1 text-sm text-gray-500">Choose how you take part in the programme.</p>
 
           <fieldset className="mt-6">
@@ -184,9 +184,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 ${theme.button}`}>
               
               {isLoading && <LoaderIcon className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {isLoading ? 'Signing in…' : `Continue to ${theme.portal}`}
+              {isLoading ? 'Opening demo…' : `Continue to ${theme.portal}`}
             </button>
-            <p className="text-xs text-center text-gray-400">Demo accounts are pre-filled.</p>
+            <p className="text-xs text-center text-gray-400">Demo only — credentials are not authenticated. Do not enter real passwords.</p>
           </form>
         </div>
       </section>

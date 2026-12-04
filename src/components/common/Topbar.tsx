@@ -9,9 +9,10 @@ interface TopbarProps {
   userName: string;
   subtitle: string;
   onOpenMenu: () => void;
+  onNotifications: () => void;
 }
 
-export function Topbar({ role, userName, subtitle, onOpenMenu }: TopbarProps) {
+export function Topbar({ role, userName, subtitle, onOpenMenu, onNotifications }: TopbarProps) {
   const theme = roleThemes[role];
   return (
     <header className="bg-white border-b border-gray-200 px-4 md:px-6 py-3 flex items-center justify-between gap-4">
@@ -34,7 +35,7 @@ export function Topbar({ role, userName, subtitle, onOpenMenu }: TopbarProps) {
         </span>
         <button
           className="p-2 rounded-full text-gray-500 hover:bg-gray-100"
-          aria-label="Notifications">
+          aria-label="Notifications" onClick={onNotifications}>
           
           <BellIcon className="w-5 h-5" />
         </button>

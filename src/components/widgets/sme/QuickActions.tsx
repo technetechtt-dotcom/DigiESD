@@ -35,13 +35,13 @@ export function QuickActions({ onNavigate }: {onNavigate: (id: string) => void})
   },
   {
     id: 'schedule',
-    name: 'View Programme Sessions',
+    name: 'Request Appointment',
     icon: <CalendarIcon className="w-5 h-5 text-red-500" />,
     color: 'bg-red-100'
   },
   {
     id: 'support',
-    name: 'Find Mentor Contact',
+    name: 'Get Support',
     icon: <MessageSquareIcon className="w-5 h-5 text-indigo-500" />,
     color: 'bg-indigo-100'
   }];
@@ -55,7 +55,7 @@ export function QuickActions({ onNavigate }: {onNavigate: (id: string) => void})
         {actions.map((action) =>
         <button
           key={action.id}
-          onClick={() => onNavigate(({upload:'compliance',apply:'funding',reports:'returns',analytics:'growth',schedule:'programme',support:'programme'} as Record<string,string>)[action.id])}
+          onClick={() => onNavigate(({upload:'compliance',apply:'funding',reports:'returns',analytics:'growth',schedule:'appointments',support:'support'} as Record<string,string>)[action.id])}
           className="flex flex-col items-center justify-center p-4 rounded-lg border border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-colors">
           
             <div

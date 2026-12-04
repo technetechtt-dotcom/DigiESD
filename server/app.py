@@ -65,7 +65,7 @@ def scope(c,u):
 def user(request:Request):
     raw=request.cookies.get(cookie,"")
     with pool.connection() as c:
-        u=c.execute("""SELECT a.id,a.tenant_id,a.name,a.email,a.role,a.mfa_secret FROM accounts a JOIN tokens t ON a.id=t.account_id WHERE t.digest=%s AND t.purpose='session' AND t.expires_at>now() AND a.verified_at IS NOT NULL""",(digest(raw),)).fetchone()
+        u=c.execute("""SELECT a.id,a.tenant_id,a.name,a.email,a.role,a.mfa_secret FROM accounts a JOIN tokens t ON a.id=t.account_id WHERE t.digest=%s AND t.purpose='session' AND t.expires_at>now() AND a.verified_at IS NOT NULL AND a.suspended_at IS NULL""",(digest(raw),)).fetchone()
     if not u: raise HTTPException(401,"Sign in required")
     return u
 def require(u,role):
@@ -129,7 +129,7 @@ def login(b:Login,request:Request,response:Response):
         u=c.execute("SELECT * FROM accounts WHERE email=%s FOR UPDATE",(email,)).fetchone()
         try: valid=ph.verify(u["password_hash"] if u else dummy,b.password)
         except VerificationError: valid=False
-        if not u or not valid or not u["verified_at"]: raise HTTPException(401,"Invalid credentials or unverified email")
+        if not u or not valid or not u["verified_at"] or u["suspended_at"]: raise HTTPException(401,"Invalid credentials or unverified email")
         if u["mfa_secret"]:
             secret=Fernet(os.environ["MFA_ENCRYPTION_KEY"].encode()).decrypt(bytes(u["mfa_secret"])).decode()
             step=int(time.time())//30
@@ -237,6 +237,8 @@ def review_document(id:UUID,b:Decision,u=Depends(user)):
         if not row: raise HTTPException(404,"Document not found or already reviewed")
         audit(c,u,"document."+b.status,id)
     return {"message":"Review recorded"}
+from .operations import router as operations_router
+app.include_router(operations_router)
 dist=Path(__file__).resolve().parent.parent/"dist"
 if dist.exists():
     app.mount("/assets",StaticFiles(directory=dist/"assets"),name="assets")

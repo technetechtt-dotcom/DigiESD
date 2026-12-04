@@ -1,0 +1,34 @@
+name: PostgreSQL integration
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: integration
+          POSTGRES_DB: digiesd_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      MIGRATION_DATABASE_URL: postgresql://postgres:integration@localhost:5432/digiesd_test
+      DATABASE_URL: postgresql://digiesd_runtime:integration@localhost:5432/digiesd_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r server/requirements.txt
+      - run: python server/migrate.py
+      - run: python server/migrate.py
+      - run: |
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE digiesd_runtime LOGIN PASSWORD 'integration' NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO digiesd_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO digiesd_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO digiesd_runtime;"
+          python server/tests/rls_check.py
+      - run: |
+          BACKUP_DATABASE_URL="$MIGRATION_DATABASE_URL" bash server/backup.sh /tmp/digiesd-test.dump
+          createdb -h localhost -U postgres digiesd_restore
+          CONFIRM_DISPOSABLE_RESTORE=YES RESTORE_TEST_DATABASE_URL=postgresql://postgres:integration@localhost:5432/digiesd_restore bash server/restore-check.sh /tmp/digiesd-test.dump
+        env:
+          PGPASSWORD: integration

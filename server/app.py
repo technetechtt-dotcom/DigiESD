@@ -82,7 +82,7 @@ class Register(BaseModel):
 class Login(BaseModel):
     email:EmailStr
     password:str=Field(max_length=128)
-    otp:str=Field(default="",max_length=8)
+    otp:str=Field(default="",max_length=80)
 class Email(BaseModel): email:EmailStr
 class Token(BaseModel): token:str=Field(min_length=20,max_length=200)
 class Reset(Token): password:str=Field(min_length=12,max_length=128)
@@ -133,8 +133,12 @@ def login(b:Login,request:Request,response:Response):
         if u["mfa_secret"]:
             secret=Fernet(os.environ["MFA_ENCRYPTION_KEY"].encode()).decrypt(bytes(u["mfa_secret"])).decode()
             step=int(time.time())//30
-            if not pyotp.TOTP(secret).verify(b.otp) or step<=u["mfa_last_step"]: raise HTTPException(401,"Invalid or reused MFA code")
-            c.execute("UPDATE accounts SET mfa_last_step=%s WHERE id=%s",(step,u["id"]))
+            if pyotp.TOTP(secret).verify(b.otp) and step>u["mfa_last_step"]:
+                c.execute("UPDATE accounts SET mfa_last_step=%s WHERE id=%s",(step,u["id"]))
+            else:
+                recovery=c.execute("DELETE FROM mfa_recovery_codes WHERE account_id=%s AND digest=%s RETURNING account_id",(u["id"],digest(b.otp))).fetchone()
+                if not recovery: raise HTTPException(401,"Invalid or reused MFA code")
+                audit(c,u,"mfa.recovery_used")
         raw=token(c,u["id"],"session",12)
         audit(c,u,"login")
     response.set_cookie(cookie,raw,max_age=43200,httponly=True,secure=True,samesite="strict",path="/")
@@ -186,8 +190,11 @@ def enable(b:MFA,u=Depends(user)):
     with pool.connection() as c:
         row=c.execute("UPDATE accounts SET mfa_secret=%s,mfa_last_step=%s WHERE id=%s AND mfa_secret IS NULL RETURNING id",(Fernet(os.environ["MFA_ENCRYPTION_KEY"].encode()).encrypt(b.secret.encode()),int(time.time())//30,u["id"])).fetchone()
         if not row: raise HTTPException(409,"MFA already enabled")
+        codes=[secrets.token_urlsafe(24) for _ in range(10)]
+        for code in codes:
+            c.execute("INSERT INTO mfa_recovery_codes VALUES(%s,%s)",(u["id"],digest(code)))
         c.execute("DELETE FROM tokens WHERE account_id=%s AND purpose='session'",(u["id"],));audit(c,u,"mfa.enabled")
-    return {"message":"MFA enabled; sign in again"}
+    return {"message":"MFA enabled; sign in again","recovery_codes":codes}
 @app.get("/api/funding")
 def funding(u=Depends(user)):
     with pool.connection() as c:

@@ -1,4 +1,4 @@
-import os, hashlib, secrets, smtplib, ssl, time, re
+import os, hashlib, secrets, smtplib, ssl, time, re, socket, struct
 from email.message import EmailMessage
 from pathlib import Path
 from uuid import uuid4, UUID
@@ -210,21 +210,40 @@ def review(id:UUID,b:Decision,u=Depends(user)):
 @app.get("/api/documents")
 def documents(u=Depends(user)):
     with pool.connection() as c:
-        scope(c,u);return c.execute("SELECT id,filename,category,status,created_at FROM documents WHERE tenant_id=%s ORDER BY created_at DESC",(u["tenant_id"],)).fetchall()
+        scope(c,u);return c.execute("SELECT id,filename,category,status,scan_status,created_at FROM documents WHERE tenant_id=%s ORDER BY created_at DESC",(u["tenant_id"],)).fetchall()
+def scan_pdf(content):
+    host=os.environ.get("CLAMAV_HOST")
+    if not host: raise HTTPException(503,"Malware scanner unavailable")
+    try:
+        with socket.create_connection((host,int(os.environ.get("CLAMAV_PORT","3310"))),timeout=15) as s:
+            s.sendall(b"zINSTREAM\x00")
+            for offset in range(0,len(content),65536):
+                chunk=content[offset:offset+65536];s.sendall(struct.pack("!I",len(chunk))+chunk)
+            s.sendall(struct.pack("!I",0))
+            result=b""
+            while len(result)<4096 and b"\x00" not in result:
+                data=s.recv(1024)
+                if not data: break
+                result+=data
+            if result.rstrip(b"\x00").endswith(b": OK"): return True
+            if result.rstrip(b"\x00").endswith(b" FOUND"): return False
+            raise HTTPException(503,"Malware scanner returned an invalid result")
+    except OSError: raise HTTPException(503,"Malware scanner unavailable")
 @app.post("/api/documents",status_code=201)
 def upload(file:UploadFile=File(...),category:str=Form(...),u=Depends(user)):
     require(u,"beneficiary")
     content=file.file.read(5242881)
     if not content.startswith(b"%PDF-") or len(content)>5242880: raise HTTPException(400,"PDF up to 5 MB required")
     if category not in ("CIPC","Tax","B-BBEE","UIF","Financial","Other"): raise HTTPException(400,"Invalid category")
+    if not scan_pdf(content): raise HTTPException(400,"Document failed malware scan")
     name=re.sub(r"[^a-zA-Z0-9._-]","_",file.filename or "document.pdf")[:150];id=uuid4()
     with pool.connection() as c:
-        scope(c,u);c.execute("INSERT INTO documents(id,tenant_id,owner_id,filename,category,mime,content) VALUES(%s,%s,%s,%s,%s,'application/pdf',%s)",(id,u["tenant_id"],u["id"],name,category,content));audit(c,u,"document.uploaded",id)
+        scope(c,u);c.execute("INSERT INTO documents(id,tenant_id,owner_id,filename,category,mime,content,scan_status) VALUES(%s,%s,%s,%s,%s,'application/pdf',%s,'clean')",(id,u["tenant_id"],u["id"],name,category,content));audit(c,u,"document.uploaded",id)
     return {"id":id}
 @app.get("/api/documents/{id}/download")
 def download(id:UUID,u=Depends(user)):
     with pool.connection() as c:
-        scope(c,u);row=c.execute("SELECT filename,content FROM documents WHERE id=%s AND tenant_id=%s",(id,u["tenant_id"])).fetchone()
+        scope(c,u);row=c.execute("SELECT filename,content FROM documents WHERE id=%s AND tenant_id=%s AND scan_status='clean'",(id,u["tenant_id"])).fetchone()
         if not row: raise HTTPException(404,"Document not found")
         audit(c,u,"document.downloaded",id)
     return Response(bytes(row["content"]),media_type="application/octet-stream",headers={"Content-Disposition":'attachment; filename="'+row["filename"]+'"'})
@@ -233,7 +252,7 @@ def review_document(id:UUID,b:Decision,u=Depends(user)):
     require(u,"organization")
     if b.status not in ("accepted","rejected"): raise HTTPException(400,"Invalid decision")
     with pool.connection() as c:
-        scope(c,u);row=c.execute("UPDATE documents SET status=%s WHERE id=%s AND tenant_id=%s AND status='pending' RETURNING id",(b.status,id,u["tenant_id"])).fetchone()
+        scope(c,u);row=c.execute("UPDATE documents SET status=%s WHERE id=%s AND tenant_id=%s AND status='pending' AND scan_status='clean' RETURNING id",(b.status,id,u["tenant_id"])).fetchone()
         if not row: raise HTTPException(404,"Document not found or already reviewed")
         audit(c,u,"document."+b.status,id)
     return {"message":"Review recorded"}

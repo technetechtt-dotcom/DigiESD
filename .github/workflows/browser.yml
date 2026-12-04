@@ -1,0 +1,52 @@
+name: Browser workflows
+on: [push, pull_request]
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: integration
+          POSTGRES_DB: digiesd_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      MIGRATION_DATABASE_URL: postgresql://postgres:integration@localhost:5432/digiesd_test
+      DATABASE_URL: postgresql://digiesd_runtime:integration@localhost:5432/digiesd_test
+      PUBLIC_ORIGIN: https://localhost:8443
+      SMTP_HOST: unused
+      SMTP_FROM: test@example.com
+      SMTP_USER: unused
+      SMTP_PASSWORD: unused
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -r server/requirements.txt
+      - run: npm ci && npm run build
+      - run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python server/migrate.py
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE digiesd_runtime LOGIN PASSWORD 'integration' NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO digiesd_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO digiesd_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO digiesd_runtime;"
+          python server/tests/browser_seed.py
+          echo "MFA_ENCRYPTION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> "$GITHUB_ENV"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/digiesd-key.pem -out /tmp/digiesd-cert.pem -days 1 -subj /CN=localhost
+      - run: |
+          uvicorn server.app:app --host 127.0.0.1 --port 8443 --ssl-keyfile /tmp/digiesd-key.pem --ssl-certfile /tmp/digiesd-cert.pem > /tmp/digiesd-server.log 2>&1 &
+          for i in $(seq 1 30); do if curl -kf https://localhost:8443/api/health; then break; fi; sleep 1; done
+          curl -kf https://localhost:8443/api/health
+          npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-diagnostics
+          path: |
+            test-results/
+            /tmp/digiesd-server.log

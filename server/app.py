@@ -1,10 +1,10 @@
-import os, hashlib, secrets, smtplib, ssl, time, re, socket, struct
+import os, hashlib, secrets, smtplib, ssl, time, re, socket, struct, asyncio
 from email.message import EmailMessage
 from pathlib import Path
 from uuid import uuid4, UUID
 from decimal import Decimal
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, Response, Depends, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Request, Response, Depends, UploadFile, File, Form, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, Field
@@ -63,7 +63,8 @@ def scope(c,u):
     for key,val in (("tenant",u["tenant_id"]),("actor",u["id"]),("role",u["role"])):
         c.execute("SELECT set_config(%s,%s,true)",("app."+key,str(val)))
 def user(request:Request):
-    raw=request.cookies.get(cookie,"")
+    return session_user(request.cookies.get(cookie,""))
+def session_user(raw):
     with pool.connection() as c:
         u=c.execute("""SELECT a.id,a.tenant_id,a.name,a.email,a.role,a.mfa_secret FROM accounts a JOIN tokens t ON a.id=t.account_id WHERE t.digest=%s AND t.purpose='session' AND t.expires_at>now() AND a.verified_at IS NOT NULL AND a.suspended_at IS NULL""",(digest(raw),)).fetchone()
     if not u: raise HTTPException(401,"Sign in required")
@@ -277,6 +278,34 @@ def preview(id:UUID,u=Depends(user)):
             pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False)
             return Response(pix.tobytes("png"),media_type="image/png",headers={"Cache-Control":"no-store"})
     except Exception: raise HTTPException(422,"Preview unavailable")
+@app.websocket("/api/messages/live")
+async def live_messages(ws:WebSocket):
+    if ws.headers.get("origin")!=origin:
+        await ws.close(code=1008);return
+    raw=ws.cookies.get(cookie,"")
+    try: await asyncio.to_thread(session_user,raw)
+    except HTTPException:
+        await ws.close(code=1008);return
+    await ws.accept()
+    last=None
+    def snapshot():
+        u=session_user(raw)
+        with pool.connection() as c:
+            scope(c,u)
+            return c.execute("SELECT id,author_id,recipient_id,title,body,status,created_at FROM work_items WHERE tenant_id=%s AND kind='message' AND (author_id=%s OR recipient_id=%s) ORDER BY created_at DESC LIMIT 200",(u["tenant_id"],u["id"],u["id"])).fetchall()
+    from fastapi.encoders import jsonable_encoder
+    try:
+        while True:
+            rows=jsonable_encoder(await asyncio.to_thread(snapshot))
+            if rows!=last:
+                await ws.send_json({"type":"messages","rows":rows});last=rows
+            try:
+                event=await asyncio.wait_for(ws.receive(),timeout=2)
+                if event["type"]=="websocket.disconnect": return
+            except asyncio.TimeoutError: pass
+    except HTTPException:
+        await ws.close(code=1008)
+    except (WebSocketDisconnect,RuntimeError): return
 from .operations import router as operations_router
 app.include_router(operations_router)
 from .learning import router as learning_router

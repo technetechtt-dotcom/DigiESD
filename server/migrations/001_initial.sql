@@ -1,0 +1,17 @@
+CREATE TABLE tenants(id uuid PRIMARY KEY, name text NOT NULL CHECK(length(name) BETWEEN 1 AND 200), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE accounts(id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id), email text NOT NULL UNIQUE, name text NOT NULL, password_hash text NOT NULL, role text NOT NULL CHECK(role IN ('organization','mentor','beneficiary')), verified_at timestamptz, mfa_secret bytea, mfa_last_step bigint NOT NULL DEFAULT -1, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(tenant_id,id));
+CREATE TABLE tokens(digest text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, purpose text NOT NULL CHECK(purpose IN ('verify','reset','session')), expires_at timestamptz NOT NULL);
+CREATE INDEX tokens_account ON tokens(account_id,purpose);
+CREATE TABLE invitations(digest text PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id), email text NOT NULL, role text NOT NULL CHECK(role IN ('mentor','beneficiary')), expires_at timestamptz NOT NULL);
+CREATE TABLE funding_applications(id uuid PRIMARY KEY, tenant_id uuid NOT NULL, owner_id uuid NOT NULL, title text NOT NULL, amount numeric(15,2) NOT NULL CHECK(amount>0), motivation text NOT NULL, status text NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','approved','declined')), created_at timestamptz NOT NULL DEFAULT now(), FOREIGN KEY(tenant_id,owner_id) REFERENCES accounts(tenant_id,id));
+CREATE TABLE documents(id uuid PRIMARY KEY, tenant_id uuid NOT NULL, owner_id uuid NOT NULL, filename text NOT NULL, category text NOT NULL, mime text NOT NULL CHECK(mime='application/pdf'), content bytea NOT NULL CHECK(octet_length(content)<=5242880), status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')), created_at timestamptz NOT NULL DEFAULT now(), FOREIGN KEY(tenant_id,owner_id) REFERENCES accounts(tenant_id,id));
+CREATE TABLE audit_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id), actor_id uuid NOT NULL, action text NOT NULL, target_id uuid, created_at timestamptz NOT NULL DEFAULT now(), FOREIGN KEY(tenant_id,actor_id) REFERENCES accounts(tenant_id,id));
+CREATE TABLE rate_limits(key text PRIMARY KEY, hits integer NOT NULL, expires_at timestamptz NOT NULL);
+CREATE INDEX funding_scope ON funding_applications(tenant_id,owner_id);
+CREATE INDEX document_scope ON documents(tenant_id,owner_id);
+ALTER TABLE funding_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE funding_applications FORCE ROW LEVEL SECURITY;
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE documents FORCE ROW LEVEL SECURITY;
+CREATE POLICY funding_scope_policy ON funding_applications USING (tenant_id::text=current_setting('app.tenant',true) AND (owner_id::text=current_setting('app.actor',true) OR current_setting('app.role',true)='organization')) WITH CHECK (tenant_id::text=current_setting('app.tenant',true) AND (owner_id::text=current_setting('app.actor',true) OR current_setting('app.role',true)='organization'));
+CREATE POLICY documents_scope_policy ON documents USING (tenant_id::text=current_setting('app.tenant',true) AND (owner_id::text=current_setting('app.actor',true) OR current_setting('app.role',true)='organization')) WITH CHECK (tenant_id::text=current_setting('app.tenant',true) AND (owner_id::text=current_setting('app.actor',true) OR current_setting('app.role',true)='organization'));

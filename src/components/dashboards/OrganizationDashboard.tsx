@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { usePortalRoute } from '../../hooks/usePortalRoute';
+import { PortalProfile } from '../common/PortalProfile';
 import {
   AlertTriangleIcon,
   BarChartIcon,
@@ -29,7 +31,7 @@ import { DealFlowPage } from '../pages/investor/DealFlowPage';
 import { PortfolioTrackingPage } from '../pages/investor/PortfolioTrackingPage';
 import { CoInvestmentsPage } from '../pages/investor/CoInvestmentsPage';
 import { PredictiveAnalyticsPage } from '../pages/investor/PredictiveAnalyticsPage';
-import { ProfilePage } from '../pages/investor/ProfilePage';
+
 import { ImpactReportsPage } from '../pages/government/ImpactReportsPage';
 import { ComplianceMonitoringPage } from '../pages/government/ComplianceMonitoringPage';
 import { RiskAlertsPage } from '../pages/government/RiskAlertsPage';
@@ -41,7 +43,7 @@ interface OrganizationDashboardProps {
 const icon = 'w-5 h-5';
 
 export function OrganizationDashboard({ onLogout }: OrganizationDashboardProps) {
-  const [active, setActive] = useState('overview');
+  const [active, setActive] = usePortalRoute('organization', 'overview');
   const { organization, pendingReports, pendingSignoffs, applications } = useOrgScope();
 
   const sections: NavSection[] = [
@@ -114,9 +116,11 @@ export function OrganizationDashboard({ onLogout }: OrganizationDashboardProps) 
       case 'risk':
         return <RiskAlertsPage />;
       case 'profile':
-        return <ProfilePage />;
-      default:
+        return <PortalProfile role="organization" name={organization.name} detail={organization.shortName} />;
+      case 'overview':
         return <OrgOverviewPage onNavigate={setActive} />;
+      default:
+        return <section role="alert"><h1 className="text-xl font-semibold">Page not found</h1><button className="underline" onClick={() => setActive('overview')}>Return to dashboard</button></section>;
     }
   };
 

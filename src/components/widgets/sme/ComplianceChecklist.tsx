@@ -47,7 +47,7 @@ const complianceItems = [
   description: 'Latest financial statements submitted'
 }];
 
-export function ComplianceChecklist() {
+export function ComplianceChecklist({ onNavigate }: {onNavigate: () => void}) {
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'complete':
@@ -114,7 +114,7 @@ export function ComplianceChecklist() {
         )}
       </ul>
       <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 text-right">
-        <button className="text-sm font-medium text-blue-600 hover:text-blue-800">
+        <button onClick={onNavigate} className="text-sm font-medium text-blue-600 hover:text-blue-800">
           Update Compliance
         </button>
       </div>

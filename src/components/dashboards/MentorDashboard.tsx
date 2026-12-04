@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { usePortalRoute } from '../../hooks/usePortalRoute';
+import { PortalProfile } from '../common/PortalProfile';
 import {
   ActivityIcon,
   BookOpenIcon,
@@ -23,7 +25,7 @@ import { DevelopmentPlansPage } from '../pages/mentor/DevelopmentPlansPage';
 import { TrainingHubPage } from '../pages/mentor/TrainingHubPage';
 import { SMEProgressPage } from '../pages/mentor/SMEProgressPage';
 import { EvaluationsPage } from '../pages/mentor/EvaluationsPage';
-import { ProfilePage } from '../pages/investor/ProfilePage';
+
 
 interface MentorDashboardProps {
   onLogout: () => void;
@@ -32,7 +34,7 @@ interface MentorDashboardProps {
 const icon = 'w-5 h-5';
 
 export function MentorDashboard({ onLogout }: MentorDashboardProps) {
-  const [active, setActive] = useState('overview');
+  const [active, setActive] = usePortalRoute('mentor', 'overview');
   const { mentor, tasks, reports } = useMentorScope();
 
   const sections: NavSection[] = [
@@ -86,9 +88,11 @@ export function MentorDashboard({ onLogout }: MentorDashboardProps) {
       case 'evaluations':
         return <EvaluationsPage />;
       case 'profile':
-        return <ProfilePage />;
-      default:
+        return <PortalProfile role="mentor" name={mentor.name} detail={mentor.company} />;
+      case 'overview':
         return <MentorOverviewPage onNavigate={setActive} />;
+      default:
+        return <section role="alert"><h1 className="text-xl font-semibold">Page not found</h1><button className="underline" onClick={() => setActive('overview')}>Return to dashboard</button></section>;
     }
   };
 

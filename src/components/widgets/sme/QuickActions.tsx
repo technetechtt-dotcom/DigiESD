@@ -7,11 +7,11 @@ import {
   CalendarIcon,
   MessageSquareIcon } from
 'lucide-react';
-export function QuickActions() {
+export function QuickActions({ onNavigate }: {onNavigate: (id: string) => void}) {
   const actions = [
   {
     id: 'upload',
-    name: 'Upload Documents',
+    name: 'Compliance Documents',
     icon: <UploadIcon className="w-5 h-5 text-blue-500" />,
     color: 'bg-blue-100'
   },
@@ -35,13 +35,13 @@ export function QuickActions() {
   },
   {
     id: 'schedule',
-    name: 'Schedule Meeting',
+    name: 'View Programme Sessions',
     icon: <CalendarIcon className="w-5 h-5 text-red-500" />,
     color: 'bg-red-100'
   },
   {
     id: 'support',
-    name: 'Get Support',
+    name: 'Find Mentor Contact',
     icon: <MessageSquareIcon className="w-5 h-5 text-indigo-500" />,
     color: 'bg-indigo-100'
   }];
@@ -55,6 +55,7 @@ export function QuickActions() {
         {actions.map((action) =>
         <button
           key={action.id}
+          onClick={() => onNavigate(({upload:'compliance',apply:'funding',reports:'returns',analytics:'growth',schedule:'programme',support:'programme'} as Record<string,string>)[action.id])}
           className="flex flex-col items-center justify-center p-4 rounded-lg border border-gray-200 hover:border-blue-300 hover:bg-blue-50 transition-colors">
           
             <div

@@ -46,14 +46,14 @@ const fundingOpportunities = [
   isBlockchainVerified: false
 }];
 
-export function FundingMarketplace() {
+export function FundingMarketplace({ onNavigate }: {onNavigate: () => void}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
       <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
         <h3 className="text-sm font-medium text-gray-700">
           Funding Marketplace
         </h3>
-        <span className="text-xs text-gray-500">3 matched opportunities</span>
+        <span className="text-xs text-gray-500">3 example opportunities</span>
       </div>
       <div className="divide-y divide-gray-200">
         {fundingOpportunities.map((opportunity) =>
@@ -114,8 +114,8 @@ export function FundingMarketplace() {
               </div>
             </div>
             <div className="mt-3 text-right">
-              <button className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-800">
-                View Details
+              <button onClick={onNavigate} className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-800">
+                Browse example funding
                 <ArrowRightIcon className="ml-1 w-4 h-4" />
               </button>
             </div>
@@ -123,7 +123,7 @@ export function FundingMarketplace() {
         )}
       </div>
       <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 text-center">
-        <button className="text-sm font-medium text-blue-600 hover:text-blue-800">
+        <button onClick={onNavigate} className="text-sm font-medium text-blue-600 hover:text-blue-800">
           View All Opportunities
         </button>
       </div>

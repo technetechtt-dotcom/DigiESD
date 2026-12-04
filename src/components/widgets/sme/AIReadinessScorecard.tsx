@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScoreCard } from '../../common/ScoreCard';
 import { ChevronRightIcon } from 'lucide-react';
-export function AIReadinessScorecard() {
+export function AIReadinessScorecard({ onNavigate }: {onNavigate: () => void}) {
   return (
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
       <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
@@ -9,7 +9,7 @@ export function AIReadinessScorecard() {
           AI Readiness Scorecard
         </h3>
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-          AI Powered
+          Demo scores
         </span>
       </div>
       <div className="p-4">
@@ -75,7 +75,7 @@ export function AIReadinessScorecard() {
         </div>
       </div>
       <div className="px-4 py-3 bg-gray-50 border-t border-gray-200 text-right">
-        <button className="text-sm font-medium text-blue-600 hover:text-blue-800">
+        <button onClick={onNavigate} className="text-sm font-medium text-blue-600 hover:text-blue-800">
           View Detailed Analysis
         </button>
       </div>

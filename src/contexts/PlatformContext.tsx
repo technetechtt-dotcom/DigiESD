@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext } from 'react';
+import { useDemoStorage } from '../hooks/useDemoStorage';
 import {
   Application,
   ApplicationStatus,
@@ -68,17 +69,17 @@ interface PlatformContextValue {
 const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 export function PlatformProvider({ children }: {children: React.ReactNode;}) {
-  const [programmes, setProgrammes] = useState(initialProgrammes);
-  const [appointments, setAppointments] = useState(initialAppointments);
-  const [beneficiaries, setBeneficiaries] = useState(initialBeneficiaries);
-  const [enrollments, setEnrollments] = useState(initialEnrollments);
-  const [applications, setApplications] = useState(initialApplications);
-  const [tasks, setTasks] = useState(initialTasks);
-  const [sessions, setSessions] = useState(initialSessions);
-  const [reports, setReports] = useState(initialReports);
-  const [signoffs, setSignoffs] = useState(initialSignoffs);
-  const [courseAssignments, setCourseAssignments] = useState(initialCourseAssignments);
-  const [monthlyReturns, setMonthlyReturns] = useState(initialReturns);
+  const [programmes, setProgrammes] = useDemoStorage('programmes', initialProgrammes);
+  const [appointments, setAppointments] = useDemoStorage('appointments', initialAppointments);
+  const [beneficiaries, setBeneficiaries] = useDemoStorage('beneficiaries', initialBeneficiaries);
+  const [enrollments, setEnrollments] = useDemoStorage('enrollments', initialEnrollments);
+  const [applications, setApplications] = useDemoStorage('applications', initialApplications);
+  const [tasks, setTasks] = useDemoStorage('tasks', initialTasks);
+  const [sessions, setSessions] = useDemoStorage('sessions', initialSessions);
+  const [reports, setReports] = useDemoStorage('reports', initialReports);
+  const [signoffs, setSignoffs] = useDemoStorage('signoffs', initialSignoffs);
+  const [courseAssignments, setCourseAssignments] = useDemoStorage('courseAssignments', initialCourseAssignments);
+  const [monthlyReturns, setMonthlyReturns] = useDemoStorage('monthlyReturns', initialReturns);
 
   const value: PlatformContextValue = {
     programmes,

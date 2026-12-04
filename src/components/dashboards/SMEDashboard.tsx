@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { usePortalRoute } from '../../hooks/usePortalRoute';
+import { PortalProfile } from '../common/PortalProfile';
 import {
   BanknoteIcon,
   BarChartIcon,
@@ -38,7 +40,7 @@ interface SMEDashboardProps {
 const icon = 'w-5 h-5';
 
 export function SMEDashboard({ onLogout }: SMEDashboardProps) {
-  const [active, setActive] = useState('dashboard');
+  const [active, setActive] = usePortalRoute('beneficiary', 'dashboard');
   const { getProgramme, getProvider } = usePlatform();
   const { me, enrollments, tasks, sessions } = useBeneficiaryScope();
 
@@ -113,18 +115,18 @@ export function SMEDashboard({ onLogout }: SMEDashboardProps) {
     }
       <div className="flex flex-col md:flex-row gap-6">
         <div className="md:w-2/3">
-          <AIReadinessScorecard />
+          <AIReadinessScorecard onNavigate={() => setActive('growth')} />
         </div>
         <div className="md:w-1/3">
-          <QuickActions />
+          <QuickActions onNavigate={setActive} />
         </div>
       </div>
       <div className="flex flex-col lg:flex-row gap-6">
         <div className="lg:w-1/2">
-          <ComplianceChecklist />
+          <ComplianceChecklist onNavigate={() => setActive('compliance')} />
         </div>
         <div className="lg:w-1/2">
-          <FundingMarketplace />
+          <FundingMarketplace onNavigate={() => setActive('funding')} />
         </div>
       </div>
       <GrowthTracker />
@@ -149,8 +151,10 @@ export function SMEDashboard({ onLogout }: SMEDashboardProps) {
         return <LearningHubPage />;
       case 'profile':
         return <ProfilePage />;
-      default:
+      case 'dashboard':
         return renderHome();
+      default:
+        return <section role="alert"><h1 className="text-xl font-semibold">Page not found</h1><button className="underline" onClick={() => setActive('dashboard')}>Return to dashboard</button></section>;
     }
   };
 

@@ -223,7 +223,10 @@ def analytics(u=Depends(core.user)):
         core.scope(c,u)
         rows=c.execute("SELECT kind,status,count(*) AS total FROM work_items WHERE tenant_id=%s AND (%s='organization' OR author_id=%s OR recipient_id=%s) GROUP BY kind,status",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
         ledger=c.execute("SELECT programme_id,sum(amount) AS approved_amount FROM disbursement_ledger WHERE tenant_id=%s GROUP BY programme_id",(u["tenant_id"],)).fetchall() if u["role"]=="organization" else []
-    return {"work":rows,"approved_commitments":ledger}
+    performance=c.execute("""SELECT month,sum(revenue) AS revenue,sum(expenses) AS expenses,sum(employees) AS employees,count(*) AS returns FROM business_returns r WHERE tenant_id=%s AND status='approved' AND (%s='organization' OR beneficiary_id=%s OR EXISTS(SELECT 1 FROM programme_members m WHERE m.programme_id=r.programme_id AND m.account_id=r.beneficiary_id AND m.mentor_id=%s AND m.status='active')) GROUP BY month ORDER BY month""",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
+        learning=c.execute("""SELECT count(*) AS attempts,count(*) FILTER(WHERE passed) AS passed FROM assessment_attempts a WHERE tenant_id=%s AND (%s='organization' OR account_id=%s OR EXISTS(SELECT 1 FROM programme_members m WHERE m.programme_id=a.programme_id AND m.account_id=a.account_id AND m.mentor_id=%s AND m.status='active'))""",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchone()
+        membership=c.execute("SELECT kind,status,count(*) AS total FROM programme_members WHERE tenant_id=%s AND (%s='organization' OR account_id=%s OR mentor_id=%s) GROUP BY kind,status",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
+    return {"work":rows,"approved_commitments":ledger,"performance":performance,"learning":learning,"membership":membership}
 
 @router.get("/recipients")
 def recipients(programme_id:UUID|None=None,u=Depends(core.user)):
@@ -271,3 +274,38 @@ def reschedule(id:UUID,b:Reschedule,u=Depends(core.user)):
         c.execute("UPDATE work_items SET due_at=%s,duration_minutes=%s,proposed_by=%s,status='requested',updated_at=now() WHERE id=%s",(b.due_at,b.duration_minutes,u["id"],id))
         notify(c,u,r["author_id"],"Appointment rescheduling requested");notify(c,u,r["recipient_id"],"Appointment rescheduling requested");core.audit(c,u,"appointment.rescheduled",id)
     return {"status":"requested"}
+
+@router.get("/analytics/export/{format}")
+def export_analytics(format:str,u=Depends(core.user)):
+    from io import BytesIO
+    from fastapi import Response
+    from reportlab.pdfgen import canvas
+    from openpyxl import Workbook
+    data=analytics(u)
+    sections=[("Workflow activity",data["work"]),("Membership",data["membership"]),("Approved commitments",data["approved_commitments"]),("Monthly performance",data["performance"]),("Learning",[data["learning"]])]
+    output=BytesIO()
+    if format=="xlsx":
+        wb=Workbook();wb.remove(wb.active)
+        for name,rows in sections:
+            ws=wb.create_sheet(name)
+            if rows:
+                keys=list(rows[0]);ws.append(keys)
+                for row in rows: ws.append([float(row[k]) if isinstance(row[k],Decimal) else str(row[k]) if row[k] is not None else None for k in keys])
+                ws.freeze_panes="A2"
+        wb.save(output);mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif format=="pdf":
+        pdf=canvas.Canvas(output);y=790
+        def line(value):
+            nonlocal y
+            if y<55: pdf.showPage();y=790
+            pdf.setFont("Helvetica",10);pdf.drawString(40,y,value[:105]);y-=16
+        line("DigiESD | Programme analytics")
+        for name,rows in sections:
+            line("");line(name)
+            if not rows: line("No records")
+            for row in rows:
+                for key,value in row.items(): line(str(key)+": "+str(value))
+                line("")
+        pdf.save();mime="application/pdf"
+    else: fail("Unknown export format",404)
+    return Response(output.getvalue(),media_type=mime,headers={"Content-Disposition":"attachment; filename=digiesd-analytics."+format})

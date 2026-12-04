@@ -265,6 +265,8 @@ def review_document(id:UUID,b:Decision,u=Depends(user)):
     return {"message":"Review recorded"}
 from .operations import router as operations_router
 app.include_router(operations_router)
+from .learning import router as learning_router
+app.include_router(learning_router)
 dist=Path(__file__).resolve().parent.parent/"dist"
 if dist.exists():
     app.mount("/assets",StaticFiles(directory=dist/"assets"),name="assets")

@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: integration
           POSTGRES_DB: digiesd_test
@@ -26,6 +26,10 @@ jobs:
       - run: |
           psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE digiesd_runtime LOGIN PASSWORD 'integration' NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO digiesd_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO digiesd_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO digiesd_runtime;"
           python server/tests/rls_check.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
       - run: |
           BACKUP_DATABASE_URL="$MIGRATION_DATABASE_URL" bash server/backup.sh /tmp/digiesd-test.dump
           createdb -h localhost -U postgres digiesd_restore

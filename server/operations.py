@@ -181,11 +181,23 @@ def transition(kind:str,id:UUID,b:Transition,u=Depends(core.user)):
             valid=(recipient and old in ("assigned","returned") and new=="submitted" and bool(b.reply.strip())) or (author and old=="submitted" and new in ("completed","returned"))
         elif kind in ("report","milestone","return"):
             valid=admin and old=="submitted" and new in ("approved","declined")
+            if kind=="milestone":
+                valid=admin and ((old=="submitted" and new in ("first_approved","declined")) or (old=="first_approved" and new in ("approved","declined") and r["first_approved_by"]!=u["id"]))
         elif kind=="appointment":
             valid=(recipient and old=="requested" and new in ("accepted","declined")) or ((author or recipient) and old in ("requested","accepted") and new=="cancelled") or (recipient and old=="accepted" and new=="completed")
         elif kind=="support":
             valid=admin and old in ("requested","in_progress") and new in ("in_progress","resolved") and old!=new
         if not valid: fail("Invalid transition or permission",409)
+        if kind=="appointment" and new=="accepted":
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(str(u["tenant_id"]),))
+            if not r["due_at"] or r["due_at"]<=datetime.now(timezone.utc): fail("Appointment time has passed",409)
+            conflict=c.execute("SELECT 1 FROM appointment_slots WHERE tenant_id=%s AND (mentor_id=%s OR beneficiary_id=%s) AND starts_at<%s+interval '1 hour' AND ends_at>%s",(u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"],r["due_at"])).fetchone()
+            if conflict: fail("Appointment conflicts with an existing booking",409)
+            c.execute("INSERT INTO appointment_slots VALUES(%s,%s,%s,%s,%s,%s+interval '1 hour')",(id,u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"],r["due_at"]))
+        if kind=="appointment" and new in ("cancelled","completed"):
+            c.execute("DELETE FROM appointment_slots WHERE id=%s",(id,))
+        if kind=="milestone" and new=="first_approved":
+            c.execute("UPDATE work_items SET first_approved_by=%s WHERE id=%s",(u["id"],id))
         if kind=="milestone" and new=="approved":
             p=programme(c,u,r["programme_id"],True)
             spent=c.execute("SELECT coalesce(sum(amount),0) AS total FROM disbursement_ledger WHERE programme_id=%s",(p["id"],)).fetchone()["total"]
@@ -210,3 +222,14 @@ def analytics(u=Depends(core.user)):
         rows=c.execute("SELECT kind,status,count(*) AS total FROM work_items WHERE tenant_id=%s AND (%s='organization' OR author_id=%s OR recipient_id=%s) GROUP BY kind,status",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
         ledger=c.execute("SELECT programme_id,sum(amount) AS approved_amount FROM disbursement_ledger WHERE tenant_id=%s GROUP BY programme_id",(u["tenant_id"],)).fetchall() if u["role"]=="organization" else []
     return {"work":rows,"approved_commitments":ledger}
+
+@router.get("/recipients")
+def recipients(programme_id:UUID|None=None,u=Depends(core.user)):
+    with conn(u) as c:
+        core.scope(c,u)
+        if u["role"]=="organization":
+            return c.execute("SELECT id,name,role FROM accounts WHERE tenant_id=%s AND id<>%s AND suspended_at IS NULL AND verified_at IS NOT NULL ORDER BY name",(u["tenant_id"],u["id"])).fetchall()
+        if not programme_id:
+            return c.execute("SELECT id,name,role FROM accounts WHERE tenant_id=%s AND role='organization' AND suspended_at IS NULL AND verified_at IS NOT NULL ORDER BY name",(u["tenant_id"],)).fetchall()
+        me=member(c,u,programme_id,u["id"])
+        return c.execute("""SELECT a.id,a.name,a.role FROM accounts a LEFT JOIN programme_members m ON m.account_id=a.id AND m.programme_id=%s AND m.status='active' WHERE a.tenant_id=%s AND a.id<>%s AND a.suspended_at IS NULL AND a.verified_at IS NOT NULL AND (a.role='organization' OR m.mentor_id=%s OR a.id=%s) ORDER BY a.name""",(programme_id,u["tenant_id"],u["id"],u["id"],me["mentor_id"])).fetchall()

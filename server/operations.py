@@ -186,7 +186,7 @@ def transition(kind:str,id:UUID,b:Transition,u=Depends(core.user)):
             if kind=="milestone":
                 valid=admin and ((old=="submitted" and new in ("first_approved","declined")) or (old=="first_approved" and new in ("approved","declined") and r["first_approved_by"]!=u["id"]))
         elif kind=="appointment":
-            valid=new in allowed_actions(r,u)
+            valid=new!="reschedule" and new in allowed_actions(r,u)
         elif kind=="support":
             valid=admin and old in ("requested","in_progress") and new in ("in_progress","resolved") and old!=new
         if not valid: fail("Invalid transition or permission",409)
@@ -223,7 +223,7 @@ def analytics(u=Depends(core.user)):
         core.scope(c,u)
         rows=c.execute("SELECT kind,status,count(*) AS total FROM work_items WHERE tenant_id=%s AND (%s='organization' OR author_id=%s OR recipient_id=%s) GROUP BY kind,status",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
         ledger=c.execute("SELECT programme_id,sum(amount) AS approved_amount FROM disbursement_ledger WHERE tenant_id=%s GROUP BY programme_id",(u["tenant_id"],)).fetchall() if u["role"]=="organization" else []
-    performance=c.execute("""SELECT month,sum(revenue) AS revenue,sum(expenses) AS expenses,sum(employees) AS employees,count(*) AS returns FROM business_returns r WHERE tenant_id=%s AND status='approved' AND (%s='organization' OR beneficiary_id=%s OR EXISTS(SELECT 1 FROM programme_members m WHERE m.programme_id=r.programme_id AND m.account_id=r.beneficiary_id AND m.mentor_id=%s AND m.status='active')) GROUP BY month ORDER BY month""",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
+        performance=c.execute("""SELECT month,sum(revenue) AS revenue,sum(expenses) AS expenses,sum(employees) AS employees,count(*) AS returns FROM business_returns r WHERE tenant_id=%s AND status='approved' AND (%s='organization' OR beneficiary_id=%s OR EXISTS(SELECT 1 FROM programme_members m WHERE m.programme_id=r.programme_id AND m.account_id=r.beneficiary_id AND m.mentor_id=%s AND m.status='active')) GROUP BY month ORDER BY month""",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
         learning=c.execute("""SELECT count(*) AS attempts,count(*) FILTER(WHERE passed) AS passed FROM assessment_attempts a WHERE tenant_id=%s AND (%s='organization' OR account_id=%s OR EXISTS(SELECT 1 FROM programme_members m WHERE m.programme_id=a.programme_id AND m.account_id=a.account_id AND m.mentor_id=%s AND m.status='active'))""",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchone()
         membership=c.execute("SELECT kind,status,count(*) AS total FROM programme_members WHERE tenant_id=%s AND (%s='organization' OR account_id=%s OR mentor_id=%s) GROUP BY kind,status",(u["tenant_id"],u["role"],u["id"],u["id"])).fetchall()
     return {"work":rows,"approved_commitments":ledger,"performance":performance,"learning":learning,"membership":membership}

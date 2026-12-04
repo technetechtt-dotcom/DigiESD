@@ -1,6 +1,6 @@
-import React from 'react';
 import './index.css';
-import { render } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { App } from './App';
-
-render(<App />, document.getElementById('root'));
+const root=document.getElementById('root');
+if (!root) throw new Error('Missing application root');
+createRoot(root).render(<App />);

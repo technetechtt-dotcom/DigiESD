@@ -1,6 +1,6 @@
 from uuid import UUID, uuid4
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from . import app as core
@@ -40,6 +40,7 @@ class Work(BaseModel):
     title:str=Field(min_length=1,max_length=200)
     body:str=Field(min_length=1,max_length=10000)
     due_at:datetime|None=None
+    duration_minutes:int=Field(default=60,ge=15,le=240)
     amount:Decimal|None=Field(default=None,ge=0,max_digits=15,decimal_places=2)
 class Transition(Status):
     reply:str=Field(default="",max_length=10000)
@@ -129,7 +130,8 @@ def list_work(kind:str,u=Depends(core.user)):
     if kind not in CREATORS: fail("Unknown module",404)
     with conn(u) as c:
         core.scope(c,u)
-        return c.execute("SELECT * FROM work_items WHERE tenant_id=%s AND kind=%s AND (%s='organization' OR author_id=%s OR recipient_id=%s) ORDER BY created_at DESC",(u["tenant_id"],kind,u["role"],u["id"],u["id"])).fetchall()
+        rows=c.execute("SELECT * FROM work_items WHERE tenant_id=%s AND kind=%s AND (%s='organization' OR author_id=%s OR recipient_id=%s) AND (kind<>'message' OR author_id=%s OR recipient_id=%s) ORDER BY created_at DESC",(u["tenant_id"],kind,u["role"],u["id"],u["id"],u["id"],u["id"])).fetchall()
+        return [dict(r,allowed_actions=allowed_actions(r,u)) for r in rows]
 @router.post("/work/{kind}",status_code=201)
 def create_work(kind:str,b:Work,u=Depends(core.user)):
     if u["role"] not in CREATORS.get(kind,()): fail()
@@ -164,7 +166,7 @@ def create_work(kind:str,b:Work,u=Depends(core.user)):
         if kind=="milestone" and (b.amount is None or b.amount<=0): fail("Positive amount required",400)
         if kind in ("support","report","return") and b.recipient_id: fail("This module is submitted to the organisation",400)
         status="assigned" if kind in ("task","course","assessment","development") else "submitted" if kind in ("report","milestone","return") else "requested" if kind in ("appointment","support") else "recorded"
-        c.execute("INSERT INTO work_items(id,tenant_id,programme_id,author_id,recipient_id,kind,title,body,status,due_at,amount) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",(id,u["tenant_id"],b.programme_id,u["id"],b.recipient_id,kind,b.title,b.body,status,b.due_at,b.amount))
+        c.execute("INSERT INTO work_items(id,tenant_id,programme_id,author_id,recipient_id,kind,title,body,status,due_at,amount,duration_minutes,proposed_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",(id,u["tenant_id"],b.programme_id,u["id"],b.recipient_id,kind,b.title,b.body,status,b.due_at,b.amount,b.duration_minutes,u["id"] if kind=="appointment" else None))
         notify(c,u,b.recipient_id,kind+" added: "+b.title);core.audit(c,u,kind+".created",id)
     return {"id":id,"status":status}
 @router.patch("/work/{kind}/{id}")
@@ -184,16 +186,16 @@ def transition(kind:str,id:UUID,b:Transition,u=Depends(core.user)):
             if kind=="milestone":
                 valid=admin and ((old=="submitted" and new in ("first_approved","declined")) or (old=="first_approved" and new in ("approved","declined") and r["first_approved_by"]!=u["id"]))
         elif kind=="appointment":
-            valid=(recipient and old=="requested" and new in ("accepted","declined")) or ((author or recipient) and old in ("requested","accepted") and new=="cancelled") or (recipient and old=="accepted" and new=="completed")
+            valid=new in allowed_actions(r,u)
         elif kind=="support":
             valid=admin and old in ("requested","in_progress") and new in ("in_progress","resolved") and old!=new
         if not valid: fail("Invalid transition or permission",409)
         if kind=="appointment" and new=="accepted":
             c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(str(u["tenant_id"]),))
             if not r["due_at"] or r["due_at"]<=datetime.now(timezone.utc): fail("Appointment time has passed",409)
-            conflict=c.execute("SELECT 1 FROM appointment_slots WHERE tenant_id=%s AND (mentor_id=%s OR beneficiary_id=%s) AND starts_at<%s+interval '1 hour' AND ends_at>%s",(u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"],r["due_at"])).fetchone()
+            conflict=c.execute("SELECT 1 FROM appointment_slots WHERE tenant_id=%s AND (mentor_id=%s OR beneficiary_id=%s) AND starts_at<%s AND ends_at>%s",(u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"]+timedelta(minutes=r["duration_minutes"]),r["due_at"])).fetchone()
             if conflict: fail("Appointment conflicts with an existing booking",409)
-            c.execute("INSERT INTO appointment_slots VALUES(%s,%s,%s,%s,%s,%s+interval '1 hour')",(id,u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"],r["due_at"]))
+            c.execute("INSERT INTO appointment_slots VALUES(%s,%s,%s,%s,%s,%s)",(id,u["tenant_id"],r["recipient_id"],r["author_id"],r["due_at"],r["due_at"]+timedelta(minutes=r["duration_minutes"])))
         if kind=="appointment" and new in ("cancelled","completed"):
             c.execute("DELETE FROM appointment_slots WHERE id=%s",(id,))
         if kind=="milestone" and new=="first_approved":
@@ -233,3 +235,39 @@ def recipients(programme_id:UUID|None=None,u=Depends(core.user)):
             return c.execute("SELECT id,name,role FROM accounts WHERE tenant_id=%s AND role='organization' AND suspended_at IS NULL AND verified_at IS NOT NULL ORDER BY name",(u["tenant_id"],)).fetchall()
         me=member(c,u,programme_id,u["id"])
         return c.execute("""SELECT a.id,a.name,a.role FROM accounts a LEFT JOIN programme_members m ON m.account_id=a.id AND m.programme_id=%s AND m.status='active' WHERE a.tenant_id=%s AND a.id<>%s AND a.suspended_at IS NULL AND a.verified_at IS NOT NULL AND (a.role='organization' OR m.mentor_id=%s OR a.id=%s) ORDER BY a.name""",(programme_id,u["tenant_id"],u["id"],u["id"],me["mentor_id"])).fetchall()
+
+def allowed_actions(r,u):
+    author=r["author_id"]==u["id"]; recipient=r["recipient_id"]==u["id"]; admin=u["role"]=="organization"
+    old=r["status"];kind=r["kind"]
+    if kind in ("task","development","course","assessment"):
+        if recipient and old in ("assigned","returned"): return ["submitted"]
+        if author and old=="submitted": return ["completed","returned"]
+    if kind in ("report","return") and admin and old=="submitted": return ["approved","declined"]
+    if kind=="milestone" and admin:
+        if old=="submitted": return ["first_approved","declined"]
+        if old=="first_approved" and r["first_approved_by"]!=u["id"]: return ["approved","declined"]
+    if kind=="appointment" and (author or recipient):
+        actions=[]
+        if old=="requested" and (r["proposed_by"] or r["author_id"])!=u["id"]: actions+=["accepted","declined"]
+        if old in ("requested","accepted"): actions+=["cancelled","reschedule"]
+        if recipient and old=="accepted" and r["due_at"] and r["due_at"]+timedelta(minutes=r["duration_minutes"])<=datetime.now(timezone.utc): actions+=["completed"]
+        return actions
+    if kind=="support" and admin:
+        if old=="requested": return ["in_progress","resolved"]
+        if old=="in_progress": return ["resolved"]
+    return []
+class Reschedule(BaseModel):
+    due_at:datetime
+    duration_minutes:int=Field(ge=15,le=240)
+@router.post("/appointments/{id}/reschedule")
+def reschedule(id:UUID,b:Reschedule,u=Depends(core.user)):
+    if b.due_at.tzinfo is None or b.due_at<=datetime.now(timezone.utc): fail("Future appointment required",400)
+    with conn(u) as c:
+        core.scope(c,u)
+        r=c.execute("SELECT * FROM work_items WHERE id=%s AND tenant_id=%s AND kind='appointment' FOR UPDATE",(id,u["tenant_id"])).fetchone()
+        if not r or "reschedule" not in allowed_actions(r,u): fail("Appointment unavailable",404)
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(str(u["tenant_id"]),))
+        c.execute("DELETE FROM appointment_slots WHERE id=%s",(id,))
+        c.execute("UPDATE work_items SET due_at=%s,duration_minutes=%s,proposed_by=%s,status='requested',updated_at=now() WHERE id=%s",(b.due_at,b.duration_minutes,u["id"],id))
+        notify(c,u,r["author_id"],"Appointment rescheduling requested");notify(c,u,r["recipient_id"],"Appointment rescheduling requested");core.audit(c,u,"appointment.rescheduled",id)
+    return {"status":"requested"}

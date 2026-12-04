@@ -263,6 +263,20 @@ def review_document(id:UUID,b:Decision,u=Depends(user)):
         if not row: raise HTTPException(404,"Document not found or already reviewed")
         audit(c,u,"document."+b.status,id)
     return {"message":"Review recorded"}
+@app.get("/api/documents/{id}/preview")
+def preview(id:UUID,u=Depends(user)):
+    import fitz
+    with pool.connection() as c:
+        scope(c,u);row=c.execute("SELECT content FROM documents WHERE id=%s AND tenant_id=%s AND scan_status='clean'",(id,u["tenant_id"])).fetchone()
+        if not row: raise HTTPException(404,"Document not found")
+        audit(c,u,"document.previewed",id)
+    try:
+        with fitz.open(stream=bytes(row["content"]),filetype="pdf") as doc:
+            if not len(doc) or doc.is_encrypted: raise ValueError("Unsupported PDF")
+            page=doc[0]; scale=min(1.5,1200/max(page.rect.width,page.rect.height,1))
+            pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False)
+            return Response(pix.tobytes("png"),media_type="image/png",headers={"Cache-Control":"no-store"})
+    except Exception: raise HTTPException(422,"Preview unavailable")
 from .operations import router as operations_router
 app.include_router(operations_router)
 from .learning import router as learning_router
